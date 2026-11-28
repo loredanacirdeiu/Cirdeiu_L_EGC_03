@@ -37,7 +37,7 @@ void main()
     }
  
  //   4. culoarea: mix(uColorA, uColorB, t).
-   vec3 color = vec3(0.35);
-
+   //vec3 color = vec3(0.35);
+   vec3 color = mix(uColorA, uColorB, t);
     FragColor = vec4(color * vColor, 1.0);
 }
