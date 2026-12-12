@@ -142,14 +142,39 @@ public sealed class Mesh : IDisposable
         //      adunată la normals[a], normals[b] și normals[c];
         //   3. pentru fiecare vârf: SetNormal(v, normals[v] / lungimea lui) (atenție la lungimea 0).
         //   Până atunci, toate normalele sunt "în sus":
-        for (int v = 0; v < VertexCount; v++) SetNormal(v, Vector3.UnitY);
-        if (!_warned)
+        /* for (int v = 0; v < VertexCount; v++) SetNormal(v, Vector3.UnitY);
+         if (!_warned)
+         {
+             _warned = true;
+             ConsolePanel.PrintMessage("Mesh.ComputeNormals: toate normalele sunt (0, 1, 0) – TODO 8.5");
+         }
+ */
+        var normals = new Vector3[VertexCount];
+
+        for (int t = 0; t + 2 < Indices.Length; t += 3)
         {
-            _warned = true;
-            ConsolePanel.PrintMessage("Mesh.ComputeNormals: toate normalele sunt (0, 1, 0) – TODO 8.5");
+            int a = (int)Indices[t];
+            int b = (int)Indices[t + 1];
+            int c = (int)Indices[t + 2];
+
+            Vector3 pa = GetPosition(a);
+            Vector3 pb = GetPosition(b);
+            Vector3 pc = GetPosition(c);
+
+            Vector3 faceNormal = Vector3.Cross(pb - pa, pc - pa);
+            normals[a] += faceNormal;
+            normals[b] += faceNormal;
+            normals[c] += faceNormal;
+        }
+
+        for (int v = 0; v < VertexCount; v++)
+        {
+            float len = normals[v].Length;
+            SetNormal(v, len > 1e-6f ? normals[v] / len : Vector3.UnitY);
         }
 
         UpdateVertices();
+
     }
 
     private static bool _warned;
