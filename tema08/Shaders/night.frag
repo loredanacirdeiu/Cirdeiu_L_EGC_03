@@ -1,52 +1,63 @@
-#version 330 core
-
-// Tema, varianta A: mai multe lumini, Blinn-Phong pe fragment.
-//   luna      = lumina directionala (uMoonDir = directia in care merge lumina);
-//   felinare  = 4 lumini punctiforme, cu atenuare;
-//   lanterna  = lumina spot (con cu margine neteda), din pozitia camerei.
+﻿#version 330 core
 
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec3 vBase;
+in vec2 vUV;
 
 uniform vec3 uViewPos;
 
-uniform vec3 uAmbient;
+// Luna (directionala, fara atenuare)
 uniform vec3 uMoonDir;
 uniform vec3 uMoonColor;
-uniform float uMoonStrength;
+uniform float uMoonIntensity;
 
-#define LAMPS 4
-uniform vec3 uLampPos[LAMPS];
-uniform float uLampPower[LAMPS];
-uniform vec3 uLampColor;
+// Felinare (punctiforme, cu atenuare)
+const int MAX_LAMPS = 4;
+uniform int uLampCount;
+uniform vec3 uLampPos[MAX_LAMPS];
+uniform vec3 uLampColor[MAX_LAMPS];
+uniform float uLampIntensity[MAX_LAMPS];
+uniform vec3 uLampAttenuation; // (kc, kl, kq)
 
+// Lanterna (spot legata de camera)
 uniform vec3 uSpotPos;
 uniform vec3 uSpotDir;
-uniform float uSpotPower;
-uniform float uSpotAngle;   // grade: jumatatea deschiderii conului
+uniform vec3 uSpotColor;
+uniform float uSpotIntensity;
+uniform float uInnerCutoff; // cos(unghiInterior)
+uniform float uOuterCutoff; // cos(unghiExterior)
 
+// Material si setari
+uniform float uKa;
+uniform float uKd;
 uniform float uKs;
 uniform float uShininess;
+uniform bool uBlinn;
+uniform vec3 uEmission;
 
 out vec4 FragColor;
 
-// Contributia unei lumini care vine din directia L (spre lumina), cu culoarea si intensitatea "light".
-vec3 shade(vec3 N, vec3 V, vec3 L, vec3 light)
+vec3 shade(vec3 N, vec3 V, vec3 L, vec3 lightColor)
 {
-    float diffuse = max(dot(N, L), 0.0);
-    float specular = 0.0;
-    if (diffuse > 0.0)
-    {
-        vec3 H = normalize(L + V);
-        specular = pow(max(dot(N, H), 0.0), 4.0 * uShininess);
-    }
-    return (diffuse * vBase + uKs * specular) * light;
-}
+    float diff = max(dot(N, L), 0.0);
+    float spec = 0.0;
 
-float attenuation(float d)
-{
-    return 1.0 / (1.0 + 0.22 * d + 0.2 * d * d);
+    if (diff > 0.0)
+    {
+        if (uBlinn)
+        {
+            vec3 H = normalize(L + V);
+            spec = pow(max(dot(N, H), 0.0), 4.0 * uShininess);
+        }
+        else
+        {
+            vec3 R = reflect(-L, N);
+            spec = pow(max(dot(R, V), 0.0), uShininess);
+        }
+    }
+
+    return uKd * diff * vBase * lightColor + uKs * spec * lightColor;
 }
 
 void main()
@@ -54,28 +65,42 @@ void main()
     vec3 N = normalize(vNormal);
     vec3 V = normalize(uViewPos - vWorldPos);
 
-    vec3 color = uAmbient * vBase;
+    // 1. Ambienta slaba de noapte
+    vec3 totalLight = uKa * vBase * (0.35 * uMoonColor + vec3(0.15));
 
-    // Luna: aceeasi directie peste tot, fara atenuare.
-    color += shade(N, V, normalize(-uMoonDir), uMoonColor * uMoonStrength);
+    // 2. Luna (lumină directionala: L = normalize(-uMoonDir))
+    vec3 moonL = normalize(-uMoonDir);
+    totalLight += uMoonIntensity * shade(N, V, moonL, uMoonColor);
 
-    // Felinarele.
-    for (int i = 0; i < LAMPS; i++)
+    // 3. Felinarele (punctiforme cu atenuare)
+    for (int i = 0; i < MAX_LAMPS; i++)
     {
-        vec3 toLight = uLampPos[i] - vWorldPos;
-        float d = length(toLight);
-        color += shade(N, V, toLight / d, uLampColor * uLampPower[i] * 1.3 * attenuation(d));
+        if (i >= uLampCount) break;
+
+        vec3 toLamp = uLampPos[i] - vWorldPos;
+        float d = length(toLamp);
+        vec3 L = (d > 1e-5) ? (toLamp / d) : vec3(0.0, 1.0, 0.0);
+
+        float att = 1.0 / (uLampAttenuation.x + uLampAttenuation.y * d + uLampAttenuation.z * d * d);
+        totalLight += att * uLampIntensity[i] * shade(N, V, L, uLampColor[i]);
     }
 
-    // Lanterna: punctiforma, dar doar in interiorul conului; marginea conului e neteda.
-    vec3 toSpot = uSpotPos - vWorldPos;
-    float ds = length(toSpot);
-    vec3 Ls = toSpot / ds;
-    float cosTheta = dot(-Ls, normalize(uSpotDir));
-    float outer = cos(radians(uSpotAngle));
-    float inner = cos(radians(uSpotAngle * 0.75));
-    float cone = smoothstep(outer, inner, cosTheta);
-    color += shade(N, V, Ls, vec3(1.0, 0.97, 0.9) * uSpotPower * cone * 3.0 / (1.0 + 0.02 * ds * ds));
+    // 4. Lanterna (spot dinspre camera)
+    if (uSpotIntensity > 0.0)
+    {
+        vec3 toSpot = uSpotPos - vWorldPos;
+        float dSpot = length(toSpot);
+        vec3 Lspot = (dSpot > 1e-5) ? (toSpot / dSpot) : vec3(0.0, 1.0, 0.0);
+        vec3 spotDir = normalize(uSpotDir);
 
-    FragColor = vec4(color, 1.0);
+        // -Lspot este directia dinspre lanterna spre fragment
+        float theta = dot(-Lspot, spotDir);
+        float spotFactor = smoothstep(uOuterCutoff, uInnerCutoff, theta);
+        float attSpot = 1.0 / (1.0 + 0.045 * dSpot + 0.0075 * dSpot * dSpot);
+
+        totalLight += spotFactor * attSpot * uSpotIntensity * shade(N, V, Lspot, uSpotColor);
+    }
+
+    totalLight += uEmission;
+    FragColor = vec4(totalLight, 1.0);
 }
