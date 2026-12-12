@@ -1,0 +1,21 @@
+# Visual Studio cache si fisiere temporare
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+
+# Foldere de compilare / build C# si Visual Studio
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+
+# Fisiere temporare / loguri / OS
+*.log
+*.tmp
+Thumbs.db
+Desktop.ini
